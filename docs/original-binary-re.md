@@ -136,3 +136,23 @@ This matters for debugging missing shadows: the next check should verify that
 the linked RenderDragon programs expose the expected uniform names and that
 the cached program records are populated. A shadow texture allocation alone
 would not prove that the shadow-producing draw calls were recognized.
+
+## Draw-time buffer allocation and resolution policy
+
+The `glDrawElements` wrapper has a program-change gate: it compares the
+currently tracked program ID with a cached program ID before refreshing the
+per-program buffer configuration. The refresh path:
+
+- starts with a 2048-pixel fallback resolution;
+- can obtain a scale value from an internal callback;
+- derives a resolution from that scale and clamps it to the range 256–4096;
+- selects a depth internal format based on the queried shader/program state;
+- calls internal framebuffer/texture setup and validation routines;
+- saves and restores framebuffer/texture/viewport-related GL state around
+  custom-buffer operations.
+
+This is relevant to the reported GPU cost: the original can still allocate,
+validate, and operate on a large custom buffer even if the shader later samples
+the wrong texture or the shadow pass is not recognized. The disassembly alone
+does not prove that this is the cause of the lag, but it gives a concrete path
+to instrument instead of assuming ray tracing or adding a new rendering pass.
