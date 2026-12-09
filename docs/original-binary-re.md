@@ -109,3 +109,30 @@ calls:
 This narrows the next investigation: the screen/shadow issue is more likely in
 the draw-time state machine, its render-pass classification, or the internal
 buffer copy/attachment path than in a missing basic `glBindFramebuffer` hook.
+
+## Shader-program classification
+
+The internal program-registration path resolves uniform locations by name and,
+for selected sampler/pass uniforms, queries their integer values through a
+second GL callback. The strings and call sequence establish that it checks:
+
+- `s_ScreenBuffer`
+- `s_SceneDepthBuffer`
+- `ShadowPass`
+- `ShadowRes`
+- `s_ShadowMap`
+- `ShadowTransparentPass`
+- `s_ShadowAll`
+- `s_ShadowColor`
+- `ShadowCull`
+
+The code also references `u_model` and `u_model[0]` in a separate uniform
+inspection path. This is strong evidence that CustomBuffers classifies linked
+shader programs by their uniform interface, then caches the results in an
+internal per-program hash table. It does not prove the exact semantic meaning
+of every cached flag; that still needs to be traced through the draw wrapper.
+
+This matters for debugging missing shadows: the next check should verify that
+the linked RenderDragon programs expose the expected uniform names and that
+the cached program records are populated. A shadow texture allocation alone
+would not prove that the shadow-producing draw calls were recognized.
