@@ -150,6 +150,7 @@ std::atomic<void*> gEglOrig{nullptr};
 std::atomic_bool gActive{false};
 void* (*gGetCurrentContext)() = nullptr;
 void* (*gGetCurrentSurface)(int) = nullptr;
+void* gEglLibrary = nullptr;
 
 template <class F>
 F resolve(Slot slot, F fallback) {
@@ -1385,8 +1386,13 @@ bool installGlHooks() {
     real.ProgramBinary = reinterpret_cast<decltype(real.ProgramBinary)>(::dlsym(gles, "glProgramBinary"));
     if (!complete) return false;
 
-    gGetCurrentContext = reinterpret_cast<void* (*)()>(::dlsym(RTLD_DEFAULT, "eglGetCurrentContext"));
-    gGetCurrentSurface = reinterpret_cast<void* (*)(int)>(::dlsym(RTLD_DEFAULT, "eglGetCurrentSurface"));
+    // Resolve EGL entry points from an explicit libEGL handle. RTLD_DEFAULT can miss
+    // symbols when Minecraft/its dependencies were loaded into a local linker group.
+    if (!gEglLibrary) gEglLibrary = ::dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
+    if (!gEglLibrary) return false;
+    gGetCurrentContext = reinterpret_cast<void* (*)()>(::dlsym(gEglLibrary, "eglGetCurrentContext"));
+    gGetCurrentSurface = reinterpret_cast<void* (*)(int)>(::dlsym(gEglLibrary, "eglGetCurrentSurface"));
+    if (!gGetCurrentContext) return false;
     int gotSlots = 0;
     bool eglViaGot = false, swapViaGot = false;
     const std::uintptr_t base = findModuleBase("libminecraftpe.so");
@@ -1401,7 +1407,7 @@ bool installGlHooks() {
 
     bool eglInline = false;
     if (!eglViaGot) {
-        void* egl = ::dlsym(RTLD_DEFAULT, "eglGetProcAddress");
+        void* egl = ::dlsym(gEglLibrary, "eglGetProcAddress");
         if (egl) {
             void* original = nullptr;
             if (pl::memory::hook(egl, reinterpret_cast<void*>(&eglGetProcAddressDetour), &original) == 0 && original) {
@@ -1413,7 +1419,7 @@ bool installGlHooks() {
     }
     bool swapInline = false;
     if (!swapViaGot) {
-        void* swap = ::dlsym(RTLD_DEFAULT, "eglSwapBuffers");
+        void* swap = ::dlsym(gEglLibrary, "eglSwapBuffers");
         if (swap) {
             void* original = nullptr;
             if (pl::memory::hook(swap, reinterpret_cast<void*>(&eglSwapBuffersDetour), &original) == 0 && original) {
