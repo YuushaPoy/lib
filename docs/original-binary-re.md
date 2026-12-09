@@ -1,0 +1,87 @@
+# Original CustomBuffers 1.1.1 — reverse-engineering notes
+
+These notes are based on the user-provided `CustomBuffers.so` from
+`CustomBuffers-1.1.1(2).levipack` and the user-provided
+`libminecraftpe.so` from `libmc.zip`.
+
+## Binary identity and loader contract
+
+- ELF64, little-endian, AArch64 Android shared library.
+- Exports `PLGetModRegistration`.
+- Imports the Preloader hook API:
+  - `pl::memory::hook(void*, void*, void**, HookPriority)`
+  - `pl::memory::unhook(void*, void*)`
+- Also imports `liblog`, `libdl`, and `libm`.
+- Original package manifest declares `preload-native`, entry `CustomBuffers.so`,
+  and Minecraft versions `1.26.*` and `1.26.5*`.
+- This proves the original package targets the Preloader-style native-mod ABI;
+  it does not prove that a particular LeviLauncher build loads it successfully.
+
+## Hook registration table
+
+The original installer resolves the following names and registers their wrappers
+with Preloader's memory hook API at priority 200. The wrapper addresses below are
+virtual addresses in the original `CustomBuffers.so`.
+
+| GL/EGL symbol | Wrapper VA |
+|---|---:|
+| `glDrawElements` | `0x4360c` |
+| `glDrawArrays` | `0x43de4` |
+| `glDrawElementsInstanced` | `0x445ac` |
+| `glDrawArraysInstanced` | `0x44d94` |
+| `glUseProgram` | `0x4555c` |
+| `glActiveTexture` | `0x4560c` |
+| `glBindTexture` | `0x456c4` |
+| `glLinkProgram` | `0x45798` |
+| `glDeleteProgram` | `0x457e8` |
+| `glProgramBinary` | `0x45838` |
+| `glDeleteFramebuffers` | `0x458ac` |
+| `glDeleteRenderbuffers` | `0x4596c` |
+| `glDeleteTextures` | `0x45a2c` |
+| `glFramebufferTexture2D` | `0x45f14` |
+| `glFramebufferTextureLayer` | `0x46004` |
+| `glFramebufferRenderbuffer` | `0x460f4` |
+| `glTexStorage2D` | `0x461d0` |
+| `glTexImage2D` | `0x462c0` |
+| `glRenderbufferStorage` | `0x463ec` |
+| `glRenderbufferStorageMultisample` | `0x464c8` |
+| `eglSwapBuffers` | `0x42bf8` |
+| `eglGetProcAddress` | `0x42d98` |
+
+The first 20 entries are GLES hooks; the last two are EGL hooks. The EGL
+`eglGetProcAddress` wrapper dispatches the same GLES symbol set to wrapper
+addresses when callers request them dynamically.
+
+## Important implementation detail
+
+The installer contains its own ELF64 dynamic-symbol resolver for
+`libminecraftpe.so`; it validates ELF magic, ELFCLASS64 and AArch64
+(`e_machine = EM_AARCH64`), walks program headers and dynamic metadata, then
+uses the Preloader memory-hook API. This is not a direct GOT-slot patching
+implementation. Consequently, the branch's earlier concern about writing to
+RELRO-protected GOT slots is not, by itself, a reason to replace this design
+with guessed GOT writes.
+
+## What is not yet established
+
+- The disassembly does not reveal the original source-level intent of every
+  state transition.
+- No runtime trace from LeviLauncher is available here, so successful hook
+  installation and correct render-pass timing are unverified.
+- The observed screen-buffer displacement and missing shadow contents cannot
+  responsibly be fixed by changing guessed offsets or by replacing the
+  original wrappers with pass-through hooks.
+- The original binary is stripped; reconstructing and validating its render
+  state machine is still required before claiming a corrected build.
+
+## Next engineering targets
+
+1. Trace the draw/program/framebuffer wrappers as one state machine, including
+   framebuffer attachments and renderbuffer/texture lifetime.
+2. Trace uniform-name handling for `s_ScreenBuffer`, `s_SceneDepthBuffer`,
+   `s_ShadowMap`, `s_ShadowColor`, and the shadow-pass markers.
+3. Compare actual render-pass dimensions and viewport origin with the sampling
+   coordinates used for the screen buffer.
+4. Instrument resource allocation and pass activation to distinguish an absent
+   shadow render pass from a failed texture attachment or stale texture binding.
+5. Only then implement a source-level change and produce a test package.
