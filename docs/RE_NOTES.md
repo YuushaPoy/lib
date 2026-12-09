@@ -1,53 +1,66 @@
 # Reverse-engineering notes: CustomBuffers 1.1.1 / MB Loader 2.12
 
-These notes record observations from the two user-supplied binaries. They are evidence for implementation work, not claims that the replacement is complete.
+These notes record observations from static analysis of the user-supplied binaries. They are not proof of runtime behavior on Minecraft 1.26.70.
 
 ## Artifacts inspected
 
 - `CustomBuffers-1.1.1.levipack`: contains `CustomBuffers.so`, `manifest.json`, and `icon.png`.
-- `MB+Loader_2.12+-+cf5ba32+-+play_APKPure.xapk`: contains the ARM64 split APK; extracted native library `libmods.so` is ELF64 AArch64.
+- `MB+Loader_2.12+-+cf5ba32+-+play_APKPure.xapk`: contains the ARM64 split APK and `libmods.so`.
 
-## CustomBuffers.so observations
+## CustomBuffers.so
 
-- ELF64, little-endian AArch64 Android shared library.
-- Imports `pl::memory::hook(void*, void*, void**, HookPriority)` and `pl::memory::unhook(void*, void*)`.
+- ELF64 little-endian AArch64 Android shared library.
+- Imports Preloader's `pl::memory::hook(void*, void*, void**, HookPriority)` and `pl::memory::unhook(void*, void*)`.
 - Imports `dlopen` and `dlsym`.
-- The hook setup resolves `eglGetProcAddress` and `eglSwapBuffers` through `dlsym(RTLD_DEFAULT, ...)`, then calls Preloader's memory hook with normal priority (enum value 200).
-- The hook setup stores original function pointers and has a paired unhook path.
-- The `eglGetProcAddress` detour compares requested names against a list of GLES entry points and substitutes internal wrappers. Relevant exported-name strings include:
-  - `glDrawElements`, `glDrawArrays`, `glDrawElementsInstanced`
-  - `glGetIntegerv`, `glTexImage2D`, `glClearDepthf`
-  - `glGetFramebufferAttachmentParameteriv`, `glRenderbufferStorageMultisample`
-  - `glDeleteProgram`, `glDeleteFramebuffers`, `glGenFramebuffers`
-  - `glProgramBinary`, `glFramebufferTexture2D`, `glReadBuffer`, `glColorMask`
-  - `glDepthFunc`, `glDisable`, `glPolygonOffset`, `glRenderbufferStorage`
-  - `glIsEnabled`, `glUniform4f`, `glClearColor`, `glGetUniformiv`
-  - `glFramebufferRenderbuffer`, `glDrawBuffers`, `glDepthMask`, `glUseProgram`
-  - `glClear`, `glGenTextures`, `glBindTexture`, `glTexParameteri`
-  - `glCheckFramebufferStatus`, `glTexStorage2D`, `glDeleteRenderbuffers`
-  - `glBindFramebuffer`, `glBlitFramebuffer`, `glGetBooleanv`, `glViewport`
-  - `glDrawArraysInstanced`, `glDeleteTextures`, `glActiveTexture`
-  - `glGetUniformfv`, `glGetError`, `glLinkProgram`, `glGetUniformLocation`
-  - `glEnable`, `glFramebufferTextureLayer`, `glGetRenderbufferParameteriv`
-  - `eglGetCurrentSurface`, `eglGetCurrentContext`, `eglGetProcAddress`
-- Buffer/shadow-related uniform names include `s_ScreenBuffer`, `s_SceneDepthBuffer`, `s_ShadowMap`, `s_ShadowColor`, `s_ShadowAll`, `ShadowPass`, `ShadowTransparentPass`, `ShadowRes`, and `ShadowCull`.
+- The initialization routine opens `libGLESv3.so`, falling back to `libGLESv2.so`, with `RTLD_NOW` (2).
+- It resolves a large GLES entry-point set from that handle and stores the original function pointers in a global dispatch table. The resolved names include:
+  - `glGetFloatv`, `glGetIntegerv`, `glGetBooleanv`
+  - `glTexImage2D`, `glTexStorage2D`, `glRenderbufferStorage`, `glRenderbufferStorageMultisample`
+  - `glGenTextures`, `glBindTexture`, `glDeleteTextures`, `glActiveTexture`, `glTexParameteri`
+  - `glGenFramebuffers`, `glBindFramebuffer`, `glDeleteFramebuffers`, `glFramebufferTexture2D`, `glFramebufferTextureLayer`, `glFramebufferRenderbuffer`, `glCheckFramebufferStatus`, `glBlitFramebuffer`, `glReadBuffer`, `glDrawBuffers`
+  - `glGenRenderbuffers`, `glBindRenderbuffer`, `glDeleteRenderbuffers`, `glGetRenderbufferParameteriv`, `glGetFramebufferAttachmentParameteriv`
+  - `glDrawElements`, `glDrawArrays`, `glDrawElementsInstanced`, `glDrawArraysInstanced`
+  - `glUseProgram`, `glLinkProgram`, `glDeleteProgram`, `glProgramBinary`, `glGetUniformLocation`, `glGetUniformiv`, `glGetUniformfv`, `glUniform4f`
+  - `glClear`, `glClearColor`, `glClearDepthf`, `glDepthMask`, `glDepthFunc`, `glColorMask`, `glEnable`, `glDisable`, `glIsEnabled`, `glPolygonOffset`, `glViewport`, `glGetError`
+  - EGL names also appear in the dispatch data: `eglGetCurrentContext`, `eglGetCurrentSurface`, `eglSwapBuffers`, `eglGetProcAddress`.
+- It checks that required GLES entry points resolved before proceeding.
+- It resolves `eglGetProcAddress` and `eglSwapBuffers` through `dlsym(RTLD_DEFAULT, ...)`.
+- It reads `/proc/self/maps`, parses mapping records, and looks for the `libminecraftpe.so` mapping. It then uses the discovered module base in its hook setup.
+- It calls Preloader `pl::memory::hook` with priority value 200 (Normal) and stores original-function pointers. The two EGL hook paths are set up separately and have matching original-pointer storage.
+- The EGL proc-address detour compares requested symbol names and returns the mod's wrappers for selected GLES calls, otherwise delegates to the original proc-address function.
+- Related shader uniform names in the binary include `s_ScreenBuffer`, `s_SceneDepthBuffer`, `s_ShadowMap`, `s_ShadowColor`, `s_ShadowAll`, `ShadowPass`, `ShadowTransparentPass`, `ShadowRes`, and `ShadowCull`.
 
-## MB Loader 2.12 observations
+## MB Loader 2.12 / libmods.so
 
-- `libmods.so` exports `buffers::installGlHooks()` and `shadow::installGlHooks()` as separate routines.
-- It also exports `Java_io_bambosan_mbloader_launcherUtils_NativeMods_customBuffers`.
-- The buffer hook routine opens/resolves GLES symbols dynamically (via `dlopen`/`dlsym`) and resolves a broad GLES entry-point set.
-- This is a distinct implementation path from CustomBuffers.so's Preloader hook calls. The two must not be conflated or copied as if they used the same hook backend.
+- ELF64 AArch64 library.
+- Exports `buffers::installGlHooks()` and `shadow::installGlHooks()` as distinct routines, plus JNI entry point `Java_io_bambosan_mbloader_launcherUtils_NativeMods_customBuffers`.
+- `buffers::installGlHooks()` opens `libGLESv3.so`, falling back to `libGLESv2.so`, and resolves a broad GLES entry-point table using `dlsym`.
+- It also scans `/proc/self/maps` and installs hooks through a helper that accepts a target address, detour address, and original-function storage. This is a separate implementation from the Preloader hook calls imported by CustomBuffers.so.
+- Shadow hooks are a separate install routine; do not assume the buffer hook routine also installs dynamic-shadow behavior.
 
-## Implementation constraints / next work
+## What this establishes—and what it does not
 
-1. Reconstruct the full `eglGetProcAddress` wrapper dispatch and wrapper signatures from CustomBuffers.so before implementing GLES interception.
-2. Verify the actual RenderDragon EGL/GLES library and symbol availability on Minecraft 1.26.70.
-3. Preserve original GL calls and exact signatures; an incorrect function prototype can corrupt registers/stack or crash rendering.
-4. Trace framebuffer binding, attachment, viewport, and blit timing before changing screen-buffer coordinates.
-5. Trace shadow pass uniforms and framebuffer lifecycle separately from screen-buffer reflection.
-6. Test hook install/uninstall and check every hook result before reporting success.
+Established by static inspection:
+1. CustomBuffers uses a GLES dispatch table and intercepts `eglGetProcAddress` so callers can receive its wrappers.
+2. It hooks EGL entry points through Preloader's memory hook API.
+3. It locates `libminecraftpe.so` by scanning process mappings.
+4. Screen-buffer and shadow-related shader uniforms exist in the binary.
+5. MB Loader separates buffer-hook installation from shadow-hook installation.
 
-## Important
+Not established:
+- The exact runtime call order of RenderDragon passes on Minecraft 1.26.70.
+- Which particular wrapper causes the reported reflection displacement.
+- Whether the purple output is due to missing hook installation, a failed framebuffer attachment, stale texture dimensions, or shader-side sampling coordinates.
+- Whether MB Loader's separate shadow hook code is compatible with LeviLauncher / Preloader when transplanted.
 
-The original CustomBuffers.so is stripped and its original C++ source is not present in the supplied package. The notes above are static-binary observations only. They do not establish the exact runtime render-pass order on Minecraft 1.26.70, and they do not yet provide a working fix for the purple surface, displaced screen buffer, or missing shadow map.
+## Safe implementation plan
+
+1. Reconstruct wrapper signatures and the EGL proc-address dispatch before installing any GLES detours.
+2. Verify GLES/EGL symbol availability on the target runtime.
+3. Preserve original function signatures and always delegate unhandled proc-address requests to the original function.
+4. Track framebuffer binding, attachments, viewport, and blit state without changing render-pass ordering until it is observed.
+5. Keep screen-buffer and shadow-buffer lifecycle changes separate.
+6. Check every hook result and roll back partial installation on failure.
+7. Validate on Minecraft 1.26.70 with logs and an in-game capture before calling the mod fixed.
+
+The original CustomBuffers.so is stripped and its original C++ source was not included. Static disassembly is therefore a reconstruction aid, not a substitute for runtime testing.
