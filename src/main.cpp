@@ -1,27 +1,21 @@
-#include <pl/Mod.hpp>
-#include <pl/Logger.hpp>
-#include "gl_hooks.hpp"
+#include "Abi.hpp"
+#include "Mod.hpp"
 
-class CustomBuffersMod {
-public:
-    bool load(pl::mod::ModContext& context) {
-        logger_ = &context.logger();
-        logger_->info("CustomBuffers development build loaded");
-        return true;
+namespace {
+buffers::BuffersMod gMod;
+
+template <bool (buffers::BuffersMod::*Fn)()>
+bool thunk(void*, void*) {
+    try {
+        return (gMod.*Fn)();
+    } catch (...) {
+        return false;
     }
+}
+}
 
-    bool enable(pl::mod::ModContext&) {
-        // Hook installation is intentionally not enabled until the exact
-        // RenderDragon/MB Loader hook behavior has been reconstructed.
-        logger_->warn("CustomBuffers hooks are not implemented in this scaffold.");
-        return true;
-    }
-
-    bool disable(pl::mod::ModContext&) { return true; }
-    bool unload(pl::mod::ModContext&) { return true; }
-
-private:
-    pl::log::Logger* logger_{};
-};
-
-PL_REGISTER_MOD(CustomBuffersMod, CustomBuffersMod{});
+extern "C" __attribute__((visibility("default"))) ModRegistration* PLGetModRegistration() {
+    static ModRegistration reg{&gMod, &thunk<&buffers::BuffersMod::load>, &thunk<&buffers::BuffersMod::enable>,
+                               &thunk<&buffers::BuffersMod::disable>, &thunk<&buffers::BuffersMod::unload>};
+    return &reg;
+}

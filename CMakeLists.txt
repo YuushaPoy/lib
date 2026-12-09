@@ -11,13 +11,12 @@ FetchContent_MakeAvailable(preloader)
 
 add_library(CustomBuffers SHARED
     src/main.cpp
+    src/Mod.cpp
     src/gl_hooks.cpp
-    src/screen_buffer.cpp
-    src/shadow_buffer.cpp
 )
 target_compile_features(CustomBuffers PRIVATE cxx_std_20)
 target_include_directories(CustomBuffers PRIVATE include)
-target_link_libraries(CustomBuffers PRIVATE preloader log android EGL GLESv3)
+target_link_libraries(CustomBuffers PRIVATE preloader log android dl)
 set_target_properties(CustomBuffers PROPERTIES
     OUTPUT_NAME "CustomBuffers"
     CXX_VISIBILITY_PRESET hidden
