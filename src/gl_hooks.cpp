@@ -344,8 +344,13 @@ bool ensureTexture(Own& own, Kind kind, int w, int h, GLenum format) {
     if (kind == kDepth) {
         real.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
         real.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, hasStencil(format) ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, own.tex, 0);
+        // A depth-only FBO must explicitly disable colour draw/read outputs on GLES.
+        const GLenum none = GL_NONE;
+        real.DrawBuffers(1, &none);
     } else {
         real.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, own.tex, 0);
+        const GLenum color = GL_COLOR_ATTACHMENT0;
+        real.DrawBuffers(1, &color);
     }
     const GLenum status = real.CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
     if (status != GL_FRAMEBUFFER_COMPLETE) {
