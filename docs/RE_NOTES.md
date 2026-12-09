@@ -64,3 +64,36 @@ Not established:
 7. Validate on Minecraft 1.26.70 with logs and an in-game capture before calling the mod fixed.
 
 The original CustomBuffers.so is stripped and its original C++ source was not included. Static disassembly is therefore a reconstruction aid, not a substitute for runtime testing.
+
+## Additional control-flow reconstruction
+
+The initialization routine also does more than populate the GLES function table:
+
+- It parses the ELF64 program headers of the mapped `libminecraftpe.so` image (validating ELF magic, ELFCLASS64, and AArch64 machine type) and searches its dynamic symbol metadata for named GLES symbols.
+- It invokes a helper with the module base, symbol name, wrapper address, and original-function storage. The helper is responsible for locating the engine-side symbol and installing the corresponding hook. This is distinct from simply calling `dlsym` on the GLES library.
+- The setup includes a set of 20 GLES wrapper entries in its `eglGetProcAddress` dispatch table. The statically observed dispatch names are:
+  1. `glDrawElements`
+  2. `glDrawArrays`
+  3. `glDrawElementsInstanced`
+  4. `glDrawArraysInstanced`
+  5. `glUseProgram`
+  6. `glActiveTexture`
+  7. `glBindTexture`
+  8. `glLinkProgram`
+  9. `glDeleteProgram`
+  10. `glProgramBinary`
+  11. `glDeleteFramebuffers`
+  12. `glDeleteRenderbuffers`
+  13. `glDeleteTextures`
+  14. `glFramebufferTexture2D`
+  15. `glFramebufferTextureLayer`
+  16. `glFramebufferRenderbuffer`
+  17. `glTexStorage2D`
+  18. `glTexImage2D`
+  19. `glRenderbufferStorage`
+  20. `glRenderbufferStorageMultisample`
+- The second EGL hook is an `eglSwapBuffers` detour. The first is the `eglGetProcAddress` detour. The latter returns the corresponding wrapper for the 20 names above and delegates unrecognized names to the saved original proc-address function.
+- The wrapper body for draw calls is substantial: static disassembly shows it calls the original GL function, tracks render state, and invokes additional routines for framebuffer/texture management. This is not safely reproducible by replacing it with a trivial pass-through wrapper.
+
+This control-flow evidence is why the current scaffold must not claim to be a functional port: a working port needs the wrapper behavior and state lifecycle, not just the symbol names and hook installation calls.
+The original CustomBuffers.so is stripped and its original C++ source was not included. Static disassembly is therefore a reconstruction aid, not a substitute for runtime testing.
