@@ -1,6 +1,6 @@
 // Host-side check of the hook logic against a fake GL (no device needed):
 //   g++ -std=c++20 -O1 -Iinclude -Ivendor tests/fake_gl_test.cpp -o /tmp/fake_gl_test -ldl && /tmp/fake_gl_test
-#include "../src/GlHooks.cpp"
+#include "../src/gl_hooks.cpp"
 #include <cstdio>
 #include <map>
 #include <vector>
