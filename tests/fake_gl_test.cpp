@@ -172,9 +172,9 @@ int main(){
     // program without ShadowPass is never cast
     useProgramDetour(6); fake::shadowDraws=0; drawElementsDetour(4,6,0x1403,nullptr); CHECK(fake::shadowDraws==0);
     // resolution comes from the material's ShadowRes.x and is applied once per frame
-    { useProgramDetour(7); fake::settingsX=1024.0f; { State& st=state(); endFrame(st); } fake::shadowDraws=0;
+    { useProgramDetour(7); fake::settingsX=2048.0f; { State& st=state(); endFrame(st); } fake::shadowDraws=0;
       drawElementsDetour(4,6,0x1403,nullptr);
-      CHECK(state().sh.size==1024 && fake::shadowDrawVp==1024 && fake::shadowDraws==3);   // maps recreated at the new size
+      CHECK(state().sh.size==2048 && fake::shadowDrawVp==2048 && fake::shadowDraws==3);   // maps recreated at the new size
       CHECK(!state().sh.readValid);                                                       // old-size map is never read
       fake::settingsX=99999.0f; { State& st=state(); endFrame(st); }
       drawElementsDetour(4,6,0x1403,nullptr);
