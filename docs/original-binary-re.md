@@ -85,3 +85,27 @@ with guessed GOT writes.
 4. Instrument resource allocation and pass activation to distinguish an absent
    shadow render pass from a failed texture attachment or stale texture binding.
 5. Only then implement a source-level change and produce a test package.
+
+## State tracking visible in wrapper disassembly
+
+Additional wrapper inspection shows that the original is not merely forwarding all
+calls:
+
+- `glUseProgram` records the current program ID in thread-local state before
+  forwarding to the saved/original function.
+- `glActiveTexture` records the active texture unit (normalized from
+  `GL_TEXTURE0`).
+- `glBindTexture` records the bound object for `GL_TEXTURE_2D` by active
+  texture unit, then forwards the call.
+- `glLinkProgram` calls an internal program-metadata helper before forwarding.
+- `glDeleteProgram` calls an internal cleanup helper before forwarding.
+- Framebuffer/texture allocation and attachment wrappers preserve the original
+  arguments and forward to their saved functions; they also maintain a
+  thread-local recursion/depth counter used by the surrounding state logic.
+- The draw wrappers are the central decision points: they consult thread-local
+  program/texture state and invoke internal routines before or around the real
+  draw call. The EGL swap wrapper also maintains per-thread frame/update state.
+
+This narrows the next investigation: the screen/shadow issue is more likely in
+the draw-time state machine, its render-pass classification, or the internal
+buffer copy/attachment path than in a missing basic `glBindFramebuffer` hook.
