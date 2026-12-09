@@ -133,3 +133,11 @@ Artifact: libmc.zip, containing libminecraftpe.so (343,574,896 bytes).
 ### Consequence for implementation
 
 The target binary confirms that the expected EGL/GLES import surface exists, and it gives exact relocation entries to inspect. The next step is to reconstruct the original CustomBuffers hook helper's relocation/symbol resolution logic and compare its assumptions against this target ELF. Do not use hard-coded virtual addresses as process addresses, and do not claim a functioning hook until runtime install checks and GL call-through are validated.
+
+
+### PLT/GOT protection detail
+
+- The target ELF has a `.got.plt` section at virtual address `0x1406f120` with size `0x5ca00`.
+- Its `PT_GNU_RELRO` range is `0x138714c0` through `0x140c7b20`, which includes `.got.plt`.
+- Consequently, a runtime PLT/GOT detour cannot assume the relocation slots remain writable after loader relocation. Any implementation must use a supported hook backend or correctly manage page protection and restore it; blindly writing the GOT slot is not valid.
+- The target has 47,422 `R_AARCH64_JUMP_SLOT` relocations overall. The exact GL/EGL entries listed above are only a small subset.
