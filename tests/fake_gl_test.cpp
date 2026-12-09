@@ -16,7 +16,7 @@ int curProgram=0, active=0, drawFbo=0, readFbo=0, rb=0, readBuffer=0x8CE0, nextT
 int bound[32];
 unsigned lastDepthFormat=0; int blendOn=1, colorMaskOn=1, colorClears=0; std::vector<int> castFbos; int shadowPassVal=0; int shadowDraws=0, shadowDrawFbo=-1, shadowDrawVp=0, shadowTexAtDraw=-1; int depthFunc=0x0203, depthMask=0, scissorOn=1, depthTest=1, polyOff=0; int vp[4]={0,0,2400,1200};
 
-int sceneTexSamples=0; bool fboComplete=true; int progUnit[16][2]; // [prog][kind]
+int sceneTexSamples=0; int lastDrawBuffer=-1; bool fboComplete=true; int progUnit[16][2]; // [prog][kind]
 int drawSeenUnit3=-1; int errorOnce=0;
 #define C(n) ++calls[n]
 void GetIntegerv(G p, int* v){ C("GetIntegerv");
@@ -56,7 +56,7 @@ void DrawElements(G,int,G,const void*){C("DrawElements"); drawSeenUnit3=bound[3]
 void Uniform4f(int loc,float x,float,float,float){C("Uniform4f"); if(loc==500||loc==510||loc==530) shadowPassVal=(int)x;}
 void Viewport(int a,int b,int c,int d){C("Viewport"); vp[0]=a;vp[1]=b;vp[2]=c;vp[3]=d;}
 void Clear(unsigned){C("Clear");} void ClearDepthf(float){C("ClearDepthf");} void DepthMask(unsigned char m){C("DepthMask"); depthMask=m;}
-void DepthFunc(G f){C("DepthFunc"); depthFunc=f;} void DrawBuffers(int,const G*){C("DrawBuffers");} void PolygonOffset(float,float){C("PolygonOffset");}
+void DepthFunc(G f){C("DepthFunc"); depthFunc=f;} void DrawBuffers(int n,const G* b){C("DrawBuffers"); lastDrawBuffer=(n>0&&b)?static_cast<int>(b[0]):-1;} void PolygonOffset(float,float){C("PolygonOffset");}
 void GetFloatv(G p,float*v){C("GetFloatv"); v[0]=1.0f; if(p==0x0C22){ v[1]=v[2]=v[3]=0.5f; } }   // only the colour clear value has 4 components
 void ColorMask(unsigned char,unsigned char,unsigned char,unsigned char){C("ColorMask");} void ClearColor(float,float,float,float){C("ClearColor");} void GetBooleanv(G,unsigned char*v){C("GetBooleanv"); for(int i=0;i<4;i++) v[i]=(unsigned char)colorMaskOn;}
 void ReadBuffer(G b){C("ReadBuffer");readBuffer=b;} void DrawArrays(G,int,int){} void DrawElementsInstanced(G,int,G,const void*,int){} void DrawArraysInstanced(G,int,int,int){}
@@ -81,6 +81,13 @@ int main(){
   r.DeleteFramebuffers=fake::DeleteFramebuffers; r.DeleteRenderbuffers=fake::DeleteRenderbuffers;
   r.GetBooleanv=fake::GetBooleanv; r.ColorMask=fake::ColorMask; r.ClearColor=fake::ClearColor; r.Uniform4f=fake::Uniform4f; r.Viewport=fake::Viewport; r.Clear=fake::Clear; r.ClearDepthf=fake::ClearDepthf; r.DepthMask=fake::DepthMask; r.DepthFunc=fake::DepthFunc; r.DrawBuffers=fake::DrawBuffers; r.PolygonOffset=fake::PolygonOffset; r.GetFloatv=fake::GetFloatv;
   gGetCurrentContext=[]()->void*{return fakeCtx;}; gActive=true;
+  // Capture FBOs explicitly select their output: depth-only uses GL_NONE, colour uses COLOR_ATTACHMENT0.
+  { Own depthOwn{}, screenOwn{};
+    CHECK(ensureTexture(depthOwn,kDepth,64,64,GL_DEPTH_COMPONENT16));
+    CHECK(fake::lastDrawBuffer==static_cast<int>(GL_NONE));
+    CHECK(ensureTexture(screenOwn,kScreen,64,64,GL_RGBA8));
+    CHECK(fake::lastDrawBuffer==static_cast<int>(GL_COLOR_ATTACHMENT0));
+  }
   fake::drawFbo=2; fake::readFbo=2; fake::active=0;
   for(int i=0;i<32;i++)fake::bound[i]=0;
 
