@@ -30,7 +30,7 @@ G GetError(){return 0;}
 void ActiveTexture(G t){C("ActiveTexture");active=t-0x84C0;} void BindTexture(G,unsigned t){C("BindTexture");bound[active]=t;}
 void GetTexLevelParameteriv(G,int,G p,int*v){C("GetTexLevelParameteriv"); *v = p==0x1000?2400:(p==0x1001?1200:0x8058);}
 void GetRenderbufferParameteriv(G,G,int*v){C("GetRbParam");*v=0;} void BindRenderbuffer(G,unsigned r){C("BindRenderbuffer");rb=r;}
-void GetFramebufferAttachmentParameteriv(G,G,G p,int*v){C("GetFbAttach"); *v = p==0x8CD0?0x1702:(p==0x8CD1?7:0);}
+void GetFramebufferAttachmentParameteriv(G,G attachment,G p,int*v){C("GetFbAttach"); if(attachment==0x0405){*v=p==0x8212?8:(p==0x8215?8:0);return;} *v = p==0x8CD0?0x1702:(p==0x8CD1?7:0);}
 G CheckFramebufferStatus(G){C("CheckFramebufferStatus");return fboComplete?0x8CD5:0x8CD6;}
 void GenTextures(int n,unsigned*t){C("GenTextures");for(int i=0;i<n;i++)t[i]=nextTex++;} void DeleteTextures(int,const unsigned*){C("DeleteTextures");}
 void TexParameteri(G,G,int){C("TexParameteri");} void TexImage2D(G,int,int,int,int,int,G,G,const void*){C("TexImage2D");} void TexStorage2D(G,int,G f,int,int){C("TexStorage2D"); if(f==0x81A5||f==0x81A6||f==0x8CAC) lastDepthFormat=f;}
@@ -128,6 +128,12 @@ int main(){
   // read buffer of a framebuffer object is NONE (the thumbnail pass): copy anyway, with the read buffer forced and restored
   fake::readBuffer=0; deleteFramebuffersDetour(1,&f); frameEnd(); fake::calls.clear(); drawElementsDetour(4,6,0x1403,nullptr);
   CHECK(fake::calls["BlitFramebuffer"]==1 && fake::calls["ReadBuffer"]==2 && fake::readBuffer==0); fake::readBuffer=0x8CE0;
+  // valid default framebuffer (window surface) should also be captured.
+  fake::drawFbo=0; fake::readFbo=0; fake::readBuffer=0x0405;
+  gGetCurrentSurface=[](int)->void*{return (void*)1;};
+  frameEnd(); fake::calls.clear(); drawElementsDetour(4,6,0x1403,nullptr);
+  CHECK(fake::calls["BlitFramebuffer"]==1);
+  fake::drawFbo=2; fake::readFbo=2; fake::readBuffer=0x8CE0; gGetCurrentSurface=nullptr;
   // default framebuffer whose read buffer is not BACK -> still skipped
   fake::drawFbo=0; fake::readFbo=0; fake::readBuffer=0; gGetCurrentSurface=[](int)->void*{return (void*)1;}; frameEnd(); fake::calls.clear(); drawElementsDetour(4,6,0x1403,nullptr);
   CHECK(fake::calls["BlitFramebuffer"]==0); fake::drawFbo=2; fake::readFbo=2; fake::readBuffer=0x8CE0; gGetCurrentSurface=nullptr;
