@@ -1,0 +1,11 @@
+{
+  "type": "preload-native",
+  "name": "CustomBuffers",
+  "author": "chromehaert",
+  "version": "1.2.0-dev",
+  "entry": "CustomBuffers.so",
+  "minecraft_versions": [
+    "1.26.*"
+  ],
+  "icon": "icon.png"
+}

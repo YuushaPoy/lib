@@ -1,0 +1,46 @@
+name: Build CustomBuffers (Android ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28b
+          add-to-path: true
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package levipack
+        run: |
+          mkdir -p package
+          cp build/libCustomBuffers.so package/CustomBuffers.so
+          cp manifest.json package/manifest.json
+          if [ -f icon.png ]; then cp icon.png package/icon.png; fi
+          cd package
+          zip -r ../CustomBuffers-android-arm64.levipack .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CustomBuffers-android-arm64
+          path: CustomBuffers-android-arm64.levipack
+          if-no-files-found: error
