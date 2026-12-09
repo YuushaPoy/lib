@@ -107,3 +107,29 @@ Disassembly of the JNI entry points shows:
 - Therefore `shadow::installGlHooks()` in MB Loader is part of its Dynamic Shadows feature, not automatically part of the CustomBuffers JNI entry point.
 
 Do not transplant MB Loader's Dynamic Shadows hooks as if they were required by CustomBuffers. The original CustomBuffers.so contains its own shadow-related uniforms and render-state logic, but the MB Loader CustomBuffers entry point and Dynamic Shadows entry point are separate features.
+
+
+## Target Minecraft binary supplied by the user
+
+Artifact: libmc.zip, containing libminecraftpe.so (343,574,896 bytes).
+
+- ELF64, little-endian, AArch64 shared object; Android API 26; NDK r28c.
+- SONAME: libminecraftpe.so.
+- Build ID: c49cfa3e05869104c8915406b8865945b9d9c8a7.
+- The binary itself does not contain an unambiguous literal Minecraft version string, so version 1.26.70 is associated with the user's supplied target context, not independently proven by this ELF alone.
+- Dynamic symbol table summary: 93,530 defined and 1,018 undefined symbols.
+- The ELF has direct dynamic imports for many GLES/EGL calls, including eglGetProcAddress, eglSwapBuffers, glBindFramebuffer, glDrawElements, glUseProgram, glActiveTexture, glBindTexture, glFramebufferTexture2D, glTexImage2D, glRenderbufferStorage, and glViewport.
+- The dynamic relocation table contains R_AARCH64_JUMP_SLOT entries for imported GLES/EGL functions. Examples:
+  - eglGetProcAddress: relocation slot virtual address 0x140adfc0
+  - eglSwapBuffers: relocation slot virtual address 0x140adfd8
+  - glDrawElements: relocation slot virtual address 0x1406f5d8
+  - glBindFramebuffer: relocation slot virtual address 0x1406f418
+  - glUseProgram: relocation slot virtual address 0x1406f618
+  - glFramebufferTexture2D: relocation slot virtual address 0x1406f460
+- This target binary therefore exposes a concrete PLT/GOT relocation path for imported GL/EGL symbols. It does not mean the relocation slot virtual addresses can be blindly patched: runtime load bias, RELRO/protection, symbol resolution timing, and the Preloader hook contract still need to be handled correctly.
+- Among the 20 wrapper names observed in the original CustomBuffers eglGetProcAddress table, the target binary has direct undefined dynamic imports/PLT relocations for 15 names. Five do not appear as direct dynamic imports: glDrawArraysInstanced, glDrawElementsInstanced, glFramebufferTextureLayer, glProgramBinary, and glRenderbufferStorageMultisample. They may be obtained through proc-address extensions or not used by this binary; runtime behavior must be checked.
+- The target imports libGLESv2.so and libEGL.so as dependencies.
+
+### Consequence for implementation
+
+The target binary confirms that the expected EGL/GLES import surface exists, and it gives exact relocation entries to inspect. The next step is to reconstruct the original CustomBuffers hook helper's relocation/symbol resolution logic and compare its assumptions against this target ELF. Do not use hard-coded virtual addresses as process addresses, and do not claim a functioning hook until runtime install checks and GL call-through are validated.
