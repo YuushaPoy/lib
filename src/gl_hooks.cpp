@@ -497,7 +497,9 @@ bool measureScene(State& st, Kind kind, GLuint fbo, void* surface, Probe& pr) {
 
 bool probeScene(State& st, Kind kind, GLuint fbo, void* surface) {
     Probe& pr = st.probe[kind];
-    if (pr.known && pr.fbo == fbo && pr.surface == surface && pr.epoch == st.epoch && st.frame - pr.frame < kRevalidateFrames) return pr.ok;
+    // The default framebuffer's read buffer/surface can change without an attachment hook.
+    // Re-probe it on each capture; FBO attachments remain safely cached by epoch.
+    if (fbo != 0 && pr.known && pr.fbo == fbo && pr.surface == surface && pr.epoch == st.epoch && st.frame - pr.frame < kRevalidateFrames) return pr.ok;
     pr = Probe{};
     pr.known = true;
     pr.fbo = fbo;
