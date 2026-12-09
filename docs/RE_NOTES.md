@@ -97,3 +97,13 @@ The initialization routine also does more than populate the GLES function table:
 
 This control-flow evidence is why the current scaffold must not claim to be a functional port: a working port needs the wrapper behavior and state lifecycle, not just the symbol names and hook installation calls.
 The original CustomBuffers.so is stripped and its original C++ source was not included. Static disassembly is therefore a reconstruction aid, not a substitute for runtime testing.
+
+## Important correction: MB Loader's separate shadow subsystem
+
+Disassembly of the JNI entry points shows:
+
+- `Java_io_bambosan_mbloader_launcherUtils_NativeMods_customBuffers` calls only `buffers::installGlHooks()`.
+- The separate `Java_io_bambosan_mbloader_launcherUtils_NativeMods_dynamicShadows` entry point configures and installs the `shadow` subsystem.
+- Therefore `shadow::installGlHooks()` in MB Loader is part of its Dynamic Shadows feature, not automatically part of the CustomBuffers JNI entry point.
+
+Do not transplant MB Loader's Dynamic Shadows hooks as if they were required by CustomBuffers. The original CustomBuffers.so contains its own shadow-related uniforms and render-state logic, but the MB Loader CustomBuffers entry point and Dynamic Shadows entry point are separate features.
